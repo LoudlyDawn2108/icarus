@@ -28,6 +28,9 @@ class SnipService : Service() {
     private lateinit var windowManager: WindowManager
     private val overlayViews = mutableListOf<View>()
     private var joystickView: JoystickView? = null
+    private var captureEngine: CaptureEngine? = null
+    private var isCapturing = false
+    private val savedOverlayParams = mutableMapOf<View, WindowManager.LayoutParams>()
 
     var resultCode: Int = 0
         private set
@@ -73,7 +76,8 @@ class SnipService : Service() {
         this.resultData = data
 
         showJoystick()
-        // Task 5 will add: CaptureEngine initialization
+        captureEngine = CaptureEngine(this)
+        captureEngine!!.initialize(resultCode, data)
     }
 
     private fun showJoystick() {
@@ -83,10 +87,18 @@ class SnipService : Service() {
         joystick.onJoystickAction = { action ->
             when (action) {
                 JoystickView.Action.TAP -> Log.d(TAG, "Toggle OCR buffer")    // Task 7 will implement
-                JoystickView.Action.UP -> Log.d(TAG, "Show selection overlay") // Task 5 will implement
+                JoystickView.Action.UP -> {
+                    if (!isCapturing) {
+                        isCapturing = true
+                        joystickView?.isLocked = true
+                        showSelectionOverlay()
+                    }
+                }
                 JoystickView.Action.DOWN -> Log.d(TAG, "Fetch triggered")      // TODO: implement fetch
                 JoystickView.Action.LEFT -> Log.d(TAG, "Toggle fetch buffer")  // Task 7 will implement
-                JoystickView.Action.RIGHT -> Log.d(TAG, "Clear OCR buffer")    // Task 6 will implement
+                JoystickView.Action.RIGHT -> {
+                    Log.d(TAG, "Clear OCR buffer") // Task 6 will add: ocrBuffer.clear()
+                }
             }
         }
 
@@ -105,6 +117,34 @@ class SnipService : Service() {
         }
 
         addOverlayView(joystick, params)
+    }
+
+    private fun showSelectionOverlay() {
+        val overlay = SelectionOverlayView(this)
+        overlay.onRegionSelected = { rect ->
+            removeOverlayView(overlay)
+            captureEngine?.captureRegion(rect) { bitmap ->
+                if (bitmap != null) {
+                    Log.d(TAG, "Captured region: ${bitmap.width}x${bitmap.height}")
+                    // Task 6 will add: ocrProcessor.processImage(bitmap) { ... }
+                    bitmap.recycle()
+                } else {
+                    Log.e(TAG, "Capture returned null bitmap")
+                }
+                isCapturing = false
+                joystickView?.isLocked = false
+            }
+        }
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        )
+        addOverlayView(overlay, params)
     }
 
     private fun hideJoystick() {
@@ -168,6 +208,39 @@ class SnipService : Service() {
         overlayViews.remove(view)
     }
 
+    fun hideAllOverlays() {
+        savedOverlayParams.clear()
+        val viewsCopy = overlayViews.toList()
+        for (view in viewsCopy) {
+            try {
+                if (view.isAttachedToWindow) {
+                    savedOverlayParams[view] = view.layoutParams as WindowManager.LayoutParams
+                    windowManager.removeView(view)
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Error hiding overlay", e)
+            }
+        }
+    }
+
+    fun showAllOverlays() {
+        for ((view, params) in savedOverlayParams) {
+            try {
+                windowManager.addView(view, params)
+            } catch (e: Exception) {
+                Log.w(TAG, "Error showing overlay", e)
+            }
+        }
+        savedOverlayParams.clear()
+    }
+
+    fun onCaptureEngineStopped() {
+        Log.w(TAG, "MediaProjection stopped by system")
+        captureEngine = null
+        isCapturing = false
+        joystickView?.isLocked = false
+    }
+
     private fun teardown() {
         val viewsCopy = overlayViews.toList()
         for (view in viewsCopy) {
@@ -181,7 +254,7 @@ class SnipService : Service() {
         }
         overlayViews.clear()
 
-        // Task 5 will add: captureEngine?.release()
+        captureEngine?.release()
         // Task 6 will add: ocrProcessor?.close()
     }
 
