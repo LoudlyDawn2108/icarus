@@ -32,6 +32,10 @@ class SnipService : Service() {
     private var isCapturing = false
     private val ocrBuffer = StringBuilder()
     private var ocrProcessor: OcrProcessor? = null
+    private var ocrBufferWindow: BufferWindow? = null
+    private var fetchBufferWindow: BufferWindow? = null
+    private var ocrBufferVisible = false
+    private var fetchBufferVisible = false
     private val savedOverlayParams = mutableMapOf<View, WindowManager.LayoutParams>()
 
     var resultCode: Int = 0
@@ -89,7 +93,7 @@ class SnipService : Service() {
 
         joystick.onJoystickAction = { action ->
             when (action) {
-                JoystickView.Action.TAP -> Log.d(TAG, "Toggle OCR buffer")    // Task 7 will implement
+                JoystickView.Action.TAP -> toggleBufferWindow(BufferType.OCR)
                 JoystickView.Action.UP -> {
                     if (!isCapturing) {
                         isCapturing = true
@@ -97,12 +101,15 @@ class SnipService : Service() {
                         showSelectionOverlay()
                     }
                 }
-                JoystickView.Action.DOWN -> Log.d(TAG, "Fetch triggered")      // TODO: implement fetch
-                JoystickView.Action.LEFT -> Log.d(TAG, "Toggle fetch buffer")  // Task 7 will implement
+                JoystickView.Action.DOWN -> {
+                    Log.d(TAG, "Fetch triggered")
+                    fetchBufferWindow?.updateText("")  // TODO: implement fetch
+                }
+                JoystickView.Action.LEFT -> toggleBufferWindow(BufferType.FETCH)
                 JoystickView.Action.RIGHT -> {
                     ocrBuffer.clear()
                     Log.d(TAG, "OCR buffer cleared")
-                    // Task 7 will add: update OCR buffer window if visible
+                    if (ocrBufferVisible) ocrBufferWindow?.updateText("")
                 }
             }
         }
@@ -137,7 +144,7 @@ class SnipService : Service() {
                             if (ocrBuffer.isNotEmpty()) ocrBuffer.append("\n---\n")
                             ocrBuffer.append(text.trim())
                             Log.d(TAG, "OCR result appended to buffer")
-                            // Task 7 will add: update OCR buffer window if visible
+                            if (ocrBufferVisible) ocrBufferWindow?.updateText(ocrBuffer.toString())
                         }
                         isCapturing = false
                         joystickView?.isLocked = false
@@ -249,6 +256,61 @@ class SnipService : Service() {
     }
 
     fun getOcrBufferText(): String = ocrBuffer.toString()
+
+    private fun showBufferWindow(type: BufferType) {
+        val window = BufferWindow(this, type)
+        val widthPx = TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_DIP, 300f, resources.displayMetrics
+        ).toInt()
+        val heightPx = TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_DIP, 400f, resources.displayMetrics
+        ).toInt()
+        val params = WindowManager.LayoutParams(
+            widthPx,
+            heightPx,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.CENTER
+        }
+        when (type) {
+            BufferType.OCR -> {
+                ocrBufferWindow = window
+                window.updateText(ocrBuffer.toString())
+                ocrBufferVisible = true
+            }
+            BufferType.FETCH -> {
+                fetchBufferWindow = window
+                window.updateText("")
+                fetchBufferVisible = true
+            }
+        }
+        addOverlayView(window.rootView, params)
+    }
+
+    private fun hideBufferWindow(type: BufferType) {
+        when (type) {
+            BufferType.OCR -> {
+                ocrBufferWindow?.let { removeOverlayView(it.rootView) }
+                ocrBufferWindow = null
+                ocrBufferVisible = false
+            }
+            BufferType.FETCH -> {
+                fetchBufferWindow?.let { removeOverlayView(it.rootView) }
+                fetchBufferWindow = null
+                fetchBufferVisible = false
+            }
+        }
+    }
+
+    private fun toggleBufferWindow(type: BufferType) {
+        val isVisible = when (type) {
+            BufferType.OCR -> ocrBufferVisible
+            BufferType.FETCH -> fetchBufferVisible
+        }
+        if (isVisible) hideBufferWindow(type) else showBufferWindow(type)
+    }
 
     fun onCaptureEngineStopped() {
         Log.w(TAG, "MediaProjection stopped by system")
