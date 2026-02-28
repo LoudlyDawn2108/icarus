@@ -8,7 +8,10 @@ import android.content.Intent
 import android.os.IBinder
 import android.view.View
 import android.view.WindowManager
+import android.view.Gravity
+import android.graphics.PixelFormat
 import android.util.Log
+import android.util.TypedValue
 import androidx.core.app.NotificationCompat
 
 class SnipService : Service() {
@@ -24,6 +27,7 @@ class SnipService : Service() {
 
     private lateinit var windowManager: WindowManager
     private val overlayViews = mutableListOf<View>()
+    private var joystickView: JoystickView? = null
 
     var resultCode: Int = 0
         private set
@@ -68,8 +72,46 @@ class SnipService : Service() {
         this.resultCode = resultCode
         this.resultData = data
 
-        // Task 3 will add: showJoystick()
+        showJoystick()
         // Task 5 will add: CaptureEngine initialization
+    }
+
+    private fun showJoystick() {
+        val joystick = JoystickView(this)
+        joystickView = joystick
+
+        joystick.onJoystickAction = { action ->
+            when (action) {
+                JoystickView.Action.TAP -> Log.d(TAG, "Toggle OCR buffer")    // Task 7 will implement
+                JoystickView.Action.UP -> Log.d(TAG, "Show selection overlay") // Task 5 will implement
+                JoystickView.Action.DOWN -> Log.d(TAG, "Fetch triggered")      // TODO: implement fetch
+                JoystickView.Action.LEFT -> Log.d(TAG, "Toggle fetch buffer")  // Task 7 will implement
+                JoystickView.Action.RIGHT -> Log.d(TAG, "Clear OCR buffer")    // Task 6 will implement
+            }
+        }
+
+        val sizePx = TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_DIP, 56f, resources.displayMetrics
+        ).toInt()
+
+        val params = WindowManager.LayoutParams(
+            sizePx,
+            sizePx,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+        }
+
+        addOverlayView(joystick, params)
+    }
+
+    private fun hideJoystick() {
+        joystickView?.let {
+            removeOverlayView(it)
+            joystickView = null
+        }
     }
 
     private fun buildNotification(): android.app.Notification {
