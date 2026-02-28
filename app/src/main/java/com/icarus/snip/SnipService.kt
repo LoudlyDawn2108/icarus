@@ -1,10 +1,152 @@
 package com.icarus.snip
 
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.os.IBinder
+import android.view.View
+import android.view.WindowManager
+import android.util.Log
+import androidx.core.app.NotificationCompat
 
 class SnipService : Service() {
+
+    companion object {
+        const val CHANNEL_ID = "icarus_capture"
+        const val NOTIFICATION_ID = 1001
+        const val KEY_RESULT_CODE = "result_code"
+        const val KEY_RESULT_DATA = "result_data"
+        const val ACTION_STOP = "com.icarus.snip.ACTION_STOP"
+        private const val TAG = "Icarus"
+    }
+
+    private lateinit var windowManager: WindowManager
+    private val overlayViews = mutableListOf<View>()
+
+    var resultCode: Int = 0
+        private set
+    var resultData: Intent? = null
+        private set
+
+    override fun onCreate() {
+        super.onCreate()
+        windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+        createNotificationChannel()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent == null) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        if (intent.action == ACTION_STOP) {
+            teardown()
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        val code = intent.getIntExtra(KEY_RESULT_CODE, 0)
+        @Suppress("DEPRECATION")
+        val data: Intent? = intent.getParcelableExtra(KEY_RESULT_DATA)
+
+        if (code != 0 && data != null) {
+            startCapture(code, data)
+        } else {
+            Log.e(TAG, "Invalid result code or data")
+            stopSelf()
+        }
+
+        return START_NOT_STICKY
+    }
+
+    private fun startCapture(resultCode: Int, data: Intent) {
+        startForeground(NOTIFICATION_ID, buildNotification())
+
+        this.resultCode = resultCode
+        this.resultData = data
+
+        // Task 3 will add: showJoystick()
+        // Task 5 will add: CaptureEngine initialization
+    }
+
+    private fun buildNotification(): android.app.Notification {
+        val relaunchIntent = Intent(this, SnipActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val relaunchPending = PendingIntent.getActivity(
+            this, 0, relaunchIntent, PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val stopIntent = Intent(this, SnipService::class.java).apply {
+            action = ACTION_STOP
+        }
+        val stopPending = PendingIntent.getService(
+            this, 1, stopIntent, PendingIntent.FLAG_IMMUTABLE
+        )
+
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle("Icarus Active")
+            .setContentText("Screen capture ready")
+            .setContentIntent(relaunchPending)
+            .addAction(0, "Stop", stopPending)
+            .setOngoing(true)
+            .build()
+    }
+
+    private fun createNotificationChannel() {
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            "Icarus Capture",
+            NotificationManager.IMPORTANCE_LOW
+        ).apply {
+            setSound(null, null)
+            setShowBadge(false)
+        }
+        val manager = getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(channel)
+    }
+
+    fun addOverlayView(view: View, params: WindowManager.LayoutParams) {
+        windowManager.addView(view, params)
+        overlayViews.add(view)
+    }
+
+    fun removeOverlayView(view: View) {
+        try {
+            if (view.isAttachedToWindow) {
+                windowManager.removeView(view)
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to remove overlay view", e)
+        }
+        overlayViews.remove(view)
+    }
+
+    private fun teardown() {
+        val viewsCopy = overlayViews.toList()
+        for (view in viewsCopy) {
+            try {
+                if (view.isAttachedToWindow) {
+                    windowManager.removeView(view)
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Error removing view during teardown", e)
+            }
+        }
+        overlayViews.clear()
+
+        // Task 5 will add: captureEngine?.release()
+        // Task 6 will add: ocrProcessor?.close()
+    }
+
+    override fun onDestroy() {
+        teardown()
+        super.onDestroy()
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 }
