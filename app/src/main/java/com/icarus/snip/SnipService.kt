@@ -30,6 +30,8 @@ class SnipService : Service() {
     private var joystickView: JoystickView? = null
     private var captureEngine: CaptureEngine? = null
     private var isCapturing = false
+    private val ocrBuffer = StringBuilder()
+    private var ocrProcessor: OcrProcessor? = null
     private val savedOverlayParams = mutableMapOf<View, WindowManager.LayoutParams>()
 
     var resultCode: Int = 0
@@ -78,6 +80,7 @@ class SnipService : Service() {
         showJoystick()
         captureEngine = CaptureEngine(this)
         captureEngine!!.initialize(resultCode, data)
+        ocrProcessor = OcrProcessor()
     }
 
     private fun showJoystick() {
@@ -97,7 +100,9 @@ class SnipService : Service() {
                 JoystickView.Action.DOWN -> Log.d(TAG, "Fetch triggered")      // TODO: implement fetch
                 JoystickView.Action.LEFT -> Log.d(TAG, "Toggle fetch buffer")  // Task 7 will implement
                 JoystickView.Action.RIGHT -> {
-                    Log.d(TAG, "Clear OCR buffer") // Task 6 will add: ocrBuffer.clear()
+                    ocrBuffer.clear()
+                    Log.d(TAG, "OCR buffer cleared")
+                    // Task 7 will add: update OCR buffer window if visible
                 }
             }
         }
@@ -126,13 +131,22 @@ class SnipService : Service() {
             captureEngine?.captureRegion(rect) { bitmap ->
                 if (bitmap != null) {
                     Log.d(TAG, "Captured region: ${bitmap.width}x${bitmap.height}")
-                    // Task 6 will add: ocrProcessor.processImage(bitmap) { ... }
-                    bitmap.recycle()
+                    ocrProcessor?.processImage(bitmap) { text ->
+                        bitmap.recycle()
+                        if (text.isNotBlank()) {
+                            if (ocrBuffer.isNotEmpty()) ocrBuffer.append("\n---\n")
+                            ocrBuffer.append(text.trim())
+                            Log.d(TAG, "OCR result appended to buffer")
+                            // Task 7 will add: update OCR buffer window if visible
+                        }
+                        isCapturing = false
+                        joystickView?.isLocked = false
+                    }
                 } else {
                     Log.e(TAG, "Capture returned null bitmap")
+                    isCapturing = false
+                    joystickView?.isLocked = false
                 }
-                isCapturing = false
-                joystickView?.isLocked = false
             }
         }
         val params = WindowManager.LayoutParams(
@@ -234,6 +248,8 @@ class SnipService : Service() {
         savedOverlayParams.clear()
     }
 
+    fun getOcrBufferText(): String = ocrBuffer.toString()
+
     fun onCaptureEngineStopped() {
         Log.w(TAG, "MediaProjection stopped by system")
         captureEngine = null
@@ -255,7 +271,7 @@ class SnipService : Service() {
         overlayViews.clear()
 
         captureEngine?.release()
-        // Task 6 will add: ocrProcessor?.close()
+        ocrProcessor?.close()
     }
 
     override fun onDestroy() {
