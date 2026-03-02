@@ -1,7 +1,9 @@
 package com.icarus.snip
 
 import android.content.Context
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.os.SystemClock
@@ -25,10 +27,12 @@ class JoystickManager(
         fun onPullLeft()
         fun onPullRight()
         fun onTap()
+        fun onFlickUp()
     }
 
     companion object {
         private const val TAP_THRESHOLD = 15f
+        private const val FLICK_MIN_THRESHOLD = 30f
         private const val TRIGGER_THRESHOLD = 150f
         private const val MAX_TAP_DURATION = 200L
         private const val DIRECTION_RATIO = 1.5f
@@ -36,10 +40,13 @@ class JoystickManager(
     }
 
     private val joystickView: View
+    private val guideView: GuideCirclesView
     private val layoutParams: WindowManager.LayoutParams
+    private val guideLayoutParams: WindowManager.LayoutParams
     private val density: Float
     private val defaultDrawable: GradientDrawable
     private val activeDrawable: GradientDrawable
+    private val requestingDrawable: GradientDrawable
 
     // Resting position
     private var anchorX: Int
@@ -69,11 +76,18 @@ class JoystickManager(
             setStroke((2 * density).toInt(), "#30000000".toColorInt())
         }
 
-        // Active drawable: black filled circle to indicate selection mode
+        // Active drawable: to indicate selection mode
         activeDrawable = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             setColor(Color.TRANSPARENT)
             setStroke((2 * density).toInt(), "#20AAAAAA".toColorInt())
+        }
+
+        // Requesting drawable: blue to indicate API request in progress
+        requestingDrawable = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(Color.TRANSPARENT)
+            setStroke((2 * density).toInt(), "#2040A0FF".toColorInt())
         }
 
         joystickView = View(context).apply {
@@ -92,6 +106,27 @@ class JoystickManager(
             y = anchorY
         }
 
+        // Guide circle view — outer ring sized to match TRIGGER_THRESHOLD
+        val outerRadiusPx = TRIGGER_THRESHOLD.toInt()
+        val guideSizePx = outerRadiusPx * 2
+
+        guideView = GuideCirclesView(context, outerRadiusPx.toFloat(), density)
+        guideView.visibility = View.GONE
+
+        guideLayoutParams = WindowManager.LayoutParams(
+            guideSizePx,
+            guideSizePx,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = anchorX + sizePx / 2 - outerRadiusPx
+            y = anchorY + sizePx / 2 - outerRadiusPx
+        }
+
+        windowManager.addView(guideView, guideLayoutParams)
         joystickView.setOnTouchListener(::onTouch)
         windowManager.addView(joystickView, layoutParams)
     }
@@ -105,6 +140,7 @@ class JoystickManager(
                 lastRawX = event.rawX
                 lastRawY = event.rawY
                 touchStartTime = SystemClock.elapsedRealtime()
+                guideView.visibility = View.VISIBLE
                 return true
             }
 
@@ -120,6 +156,8 @@ class JoystickManager(
             }
 
             MotionEvent.ACTION_UP -> {
+                guideView.visibility = View.GONE
+
                 val deltaX = event.rawX - downRawX
                 val deltaY = event.rawY - downRawY
                 val totalDistance = hypot(deltaX, deltaY)
@@ -130,7 +168,7 @@ class JoystickManager(
                     totalDistance < TAP_THRESHOLD && timeElapsed < MAX_TAP_DURATION -> {
                         callback.onTap()
                     }
-                    // Branch B: Directional pull
+                    // Branch B: Directional pull (full swipe)
                     totalDistance > TRIGGER_THRESHOLD -> {
                         when {
                             abs(deltaY) > DIRECTION_RATIO * abs(deltaX) && deltaY < 0 -> callback.onPullUp()
@@ -140,7 +178,13 @@ class JoystickManager(
                             // Ambiguous diagonal — do nothing
                         }
                     }
-                    // Branch C: Between thresholds — cancel
+                    // Branch C: Short flick (between thresholds)
+                    totalDistance > FLICK_MIN_THRESHOLD -> {
+                        // Only detect upward flick for region change
+                        if (abs(deltaY) > DIRECTION_RATIO * abs(deltaX) && deltaY < 0) {
+                            callback.onFlickUp()
+                        }
+                    }
                 }
 
                 // Always snap back to anchor
@@ -157,9 +201,35 @@ class JoystickManager(
         joystickView.background = if (active) activeDrawable else defaultDrawable
     }
 
+    fun setRequestingMode(active: Boolean) {
+        joystickView.background = if (active) requestingDrawable else defaultDrawable
+    }
+
     fun destroy() {
-        try {
-            windowManager.removeView(joystickView)
-        } catch (_: IllegalArgumentException) { /* already removed */ }
+        try { windowManager.removeView(guideView) } catch (_: IllegalArgumentException) {}
+        try { windowManager.removeView(joystickView) } catch (_: IllegalArgumentException) {}
+    }
+
+    /**
+     * A view that draws two concentric circle outlines centered on itself,
+     * indicating the tap zone (inner) and pull zone (outer) boundaries.
+     */
+    private class GuideCirclesView(
+        context: Context,
+        private val outerRadius: Float,
+        density: Float
+    ) : View(context) {
+
+        private val outerPaint = Paint().apply {
+            color = "#15FFFFFF".toColorInt()
+            style = Paint.Style.STROKE
+            strokeWidth = 1.5f * density
+            isAntiAlias = true
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            canvas.drawCircle(width / 2f, height / 2f, outerRadius, outerPaint)
+        }
     }
 }

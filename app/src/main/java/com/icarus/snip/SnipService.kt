@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import android.view.WindowManager
 import android.widget.Toast
@@ -40,9 +41,13 @@ class SnipService : Service() {
     private lateinit var captureEngine: CaptureEngine
     private lateinit var ocrProcessor: OcrProcessor
     private lateinit var apiClient: GeminiApiClient
+    private lateinit var captureRegionOverlay: CaptureRegionOverlay
 
     private var selectionOverlay: SelectionOverlayView? = null
     private var isInitialized = false
+    private var isRequesting = false
+    private var savedCaptureRect: Rect? = null
+    private var lastPullRightTime = 0L
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -101,6 +106,9 @@ class SnipService : Service() {
             ocrBufferWindow = TextBufferWindow(this, windowManager, "OCR Buffer")
             apiResultWindow = TextBufferWindow(this, windowManager, "API Result")
 
+            // Capture region overlay (between buffer windows and joystick in z-order)
+            captureRegionOverlay = CaptureRegionOverlay(this, windowManager)
+
             // Joystick (added AFTER buffers so it's on top)
             joystickManager = JoystickManager(this, windowManager, object : JoystickManager.Callback {
                 override fun onPullUp() = triggerCapture()
@@ -108,6 +116,7 @@ class SnipService : Service() {
                 override fun onPullLeft() = toggleOcrBuffer()
                 override fun onPullRight() = clearOcrBuffer()
                 override fun onTap() = toggleApiResultWindow()
+                override fun onFlickUp() = changeRegion()
             })
 
             isInitialized = true
@@ -124,6 +133,23 @@ class SnipService : Service() {
 
     private fun triggerCapture() {
         if (captureEngine.isCapturing) return
+
+        val rect = savedCaptureRect
+        if (rect != null) {
+            // Reuse saved region — capture immediately
+            performCapture(rect)
+        } else {
+            // No saved region — open selection overlay
+            openSelectionOverlay()
+        }
+    }
+
+    private fun changeRegion() {
+        if (captureEngine.isCapturing) return
+        openSelectionOverlay()
+    }
+
+    private fun openSelectionOverlay() {
         if (selectionOverlay != null) return
 
         val overlay = SelectionOverlayView(this) { rect ->
@@ -147,6 +173,15 @@ class SnipService : Service() {
             }
         } catch (_: IllegalArgumentException) { /* already removed */ }
 
+        // Save the region if it's valid (non-zero)
+        if (rect.width() > 0 && rect.height() > 0) {
+            savedCaptureRect = rect
+            captureRegionOverlay.updateRect(rect)
+            performCapture(rect)
+        }
+    }
+
+    private fun performCapture(rect: Rect) {
         // Delay capture to let the compositor render without the overlay
         handler.postDelayed({
             captureEngine.capture(rect) { bitmap ->
@@ -178,7 +213,17 @@ class SnipService : Service() {
     }
 
     private fun clearOcrBuffer() {
-        ocrBufferWindow.undoLast()
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastPullRightTime < 500L) {
+            // Double pull-right: clear all
+            ocrBufferWindow.clearText()
+            Toast.makeText(this, "Buffer cleared", Toast.LENGTH_SHORT).show()
+            lastPullRightTime = 0L
+        } else {
+            // Single pull-right: undo last
+            ocrBufferWindow.undoLast()
+            lastPullRightTime = now
+        }
     }
 
     private fun toggleApiResultWindow() {
@@ -186,15 +231,23 @@ class SnipService : Service() {
     }
 
     private fun performApiFetch() {
+        if (isRequesting) {
+            Toast.makeText(this, "Request in progress, please wait", Toast.LENGTH_SHORT).show()
+            return
+        }
         val prompt = "Trả lời các câu hỏi sau một cách ngắn gọn và chính sác dựa trên các thông tin trên web:\n" + ocrBufferWindow.getText()
         if (prompt.isBlank()) {
             Toast.makeText(this, "No OCR text to send", Toast.LENGTH_SHORT).show()
             return
         }
+        isRequesting = true
+        joystickManager.setRequestingMode(true)
         apiClient.sendMessage(
             prompt = prompt,
             onSuccess = { _, text ->
                 handler.post {
+                    isRequesting = false
+                    joystickManager.setRequestingMode(false)
                     Toast.makeText(this, "Gemini response received", Toast.LENGTH_SHORT).show()
                     apiResultWindow.clearText()
                     apiResultWindow.appendText(text)
@@ -204,6 +257,8 @@ class SnipService : Service() {
             onError = { e ->
                 Log.e(TAG, "API call failed", e)
                 handler.post {
+                    isRequesting = false
+                    joystickManager.setRequestingMode(false)
                     Toast.makeText(this, "API call failed: ${e.message}", Toast.LENGTH_SHORT).show()
                 }
             }
@@ -255,6 +310,7 @@ class SnipService : Service() {
         selectionOverlay = null
 
         if (::joystickManager.isInitialized) joystickManager.destroy()
+        if (::captureRegionOverlay.isInitialized) captureRegionOverlay.destroy()
         if (::ocrBufferWindow.isInitialized) ocrBufferWindow.destroy()
         if (::apiResultWindow.isInitialized) apiResultWindow.destroy()
         if (::captureEngine.isInitialized) captureEngine.release()
