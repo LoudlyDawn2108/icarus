@@ -4,115 +4,107 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.RectF
-import android.util.TypedValue
+import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.WindowManager
 import kotlin.math.max
 import kotlin.math.min
+import androidx.core.graphics.toColorInt
 
-class SelectionOverlayView(context: Context) : View(context) {
+class SelectionOverlayView(
+    context: Context,
+    private val onSelectionComplete: (Rect) -> Unit
+) : View(context) {
 
-    var onRegionSelected: ((Rect) -> Unit)? = null
-
-    private val dimPaint = Paint().apply {
-        color = Color.argb(120, 0, 0, 0)
-        style = Paint.Style.FILL
+    companion object {
+        fun createLayoutParams(): WindowManager.LayoutParams {
+            return WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.TOP or Gravity.START
+            }
+        }
     }
 
-    private val rectStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#39FF14")
+    // Paints
+    // Only the stroke rectangle — no dim, no cutout
+    private val strokePaint = Paint().apply {
+        color = "#55000000".toColorInt() // Neon cyan
         style = Paint.Style.STROKE
-        strokeWidth = TypedValue.applyDimension(
-            TypedValue.COMPLEX_UNIT_DIP, 3f, resources.displayMetrics
-        )
+        strokeWidth = 4f
+        isAntiAlias = true
     }
 
-    private val rectFillPaint = Paint().apply {
-        color = Color.argb(30, 57, 255, 20)
-        style = Paint.Style.FILL
-    }
-
-    private var isDrawing = false
+    // Touch state
     private var startX = 0f
     private var startY = 0f
-    private val currentRect = RectF()
-
-    private val minSizePx = 20 // Minimum 20px selection rect (Metis guardrail)
+    private var endX = 0f
+    private var endY = 0f
+    private var isDrawing = false
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.action) {
             MotionEvent.ACTION_DOWN -> {
-                startX = event.rawX
-                startY = event.rawY
+                startX = event.x
+                startY = event.y
+                endX = startX
+                endY = startY
                 isDrawing = true
-                currentRect.setEmpty()
                 invalidate()
+                return true
             }
+
             MotionEvent.ACTION_MOVE -> {
-                if (isDrawing) {
-                    currentRect.set(
-                        min(startX, event.rawX),
-                        min(startY, event.rawY),
-                        max(startX, event.rawX),
-                        max(startY, event.rawY)
-                    )
-                    invalidate()
-                }
+                endX = event.x
+                endY = event.y
+                invalidate()
+                return true
             }
+
             MotionEvent.ACTION_UP -> {
-                if (isDrawing) {
-                    isDrawing = false
-                    currentRect.set(
-                        min(startX, event.rawX),
-                        min(startY, event.rawY),
-                        max(startX, event.rawX),
-                        max(startY, event.rawY)
-                    )
+                isDrawing = false
 
-                    val rectWidth = currentRect.width().toInt()
-                    val rectHeight = currentRect.height().toInt()
+                val left = min(startX, endX).toInt()
+                val top = min(startY, endY).toInt()
+                val right = max(startX, endX).toInt()
+                val bottom = max(startY, endY).toInt()
 
-                    if (rectWidth >= minSizePx && rectHeight >= minSizePx) {
-                        val result = Rect(
-                            currentRect.left.toInt(),
-                            currentRect.top.toInt(),
-                            currentRect.right.toInt(),
-                            currentRect.bottom.toInt()
-                        )
-                        onRegionSelected?.invoke(result)
-                    }
-
-                    currentRect.setEmpty()
-                    invalidate()
+                // Only trigger if the selection has meaningful size
+                if (right - left > 10 && bottom - top > 10) {
+                    onSelectionComplete(Rect(left, top, right, bottom))
+                } else {
+                    // Too small — dismiss without capturing
+                    onSelectionComplete(Rect(0, 0, 0, 0)) // Signal no-op handled by service
                 }
+                return true
             }
         }
-        return true
+        return false
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
 
-        if (!isDrawing || currentRect.isEmpty) {
-            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), dimPaint)
-            return
-        }
+        if (!isDrawing && startX == 0f && startY == 0f) return
 
-        val left = currentRect.left
-        val top = currentRect.top
-        val right = currentRect.right
-        val bottom = currentRect.bottom
-        val w = width.toFloat()
-        val h = height.toFloat()
+        // Compute the selection rectangle
+        val selRect = RectF(
+            min(startX, endX),
+            min(startY, endY),
+            max(startX, endX),
+            max(startY, endY)
+        )
 
-        canvas.drawRect(0f, 0f, w, top, dimPaint)
-        canvas.drawRect(0f, bottom, w, h, dimPaint)
-        canvas.drawRect(0f, top, left, bottom, dimPaint)
-        canvas.drawRect(right, top, w, bottom, dimPaint)
-
-        canvas.drawRect(currentRect, rectFillPaint)
-        canvas.drawRect(currentRect, rectStrokePaint)
+        // Draw only the neon stroke border
+        canvas.drawRect(selRect, strokePaint)
     }
 }
