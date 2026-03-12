@@ -35,6 +35,7 @@ class SnipService : Service() {
     private lateinit var windowManager: WindowManager
     private lateinit var handler: Handler
 
+    private lateinit var visibilityManager: OverlayVisibilityManager
     private lateinit var joystickManager: JoystickManager
     private lateinit var ocrBufferWindow: TextBufferWindow
     private lateinit var apiResultWindow: TextBufferWindow
@@ -98,6 +99,8 @@ class SnipService : Service() {
 
         // ── Initialize components ──
         try {
+            visibilityManager = OverlayVisibilityManager(this, windowManager)
+
             captureEngine = CaptureEngine(this, resultCode, data, handler)
             ocrProcessor = OcrProcessor()
             apiClient = GeminiApiClient()
@@ -117,7 +120,10 @@ class SnipService : Service() {
                 override fun onPullRight() = clearOcrBuffer()
                 override fun onTap() = toggleApiResultWindow()
                 override fun onFlickUp() = changeRegion()
-            })
+            }, visibilityManager)
+
+            visibilityManager.register(joystickManager)
+            visibilityManager.register(captureRegionOverlay)
 
             isInitialized = true
             Log.d(TAG, "Service fully initialized. Joystick added.")
@@ -309,6 +315,7 @@ class SnipService : Service() {
         }
         selectionOverlay = null
 
+        if (::visibilityManager.isInitialized) visibilityManager.destroy()
         if (::joystickManager.isInitialized) joystickManager.destroy()
         if (::captureRegionOverlay.isInitialized) captureRegionOverlay.destroy()
         if (::ocrBufferWindow.isInitialized) ocrBufferWindow.destroy()

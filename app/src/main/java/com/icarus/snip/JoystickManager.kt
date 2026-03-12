@@ -18,8 +18,9 @@ import androidx.core.graphics.toColorInt
 class JoystickManager(
     private val context: Context,
     private val windowManager: WindowManager,
-    private val callback: Callback
-) {
+    private val callback: Callback,
+    private val visibilityManager: OverlayVisibilityManager
+) : VisibilityControllable {
 
     interface Callback {
         fun onPullUp()
@@ -129,12 +130,22 @@ class JoystickManager(
         windowManager.addView(guideView, guideLayoutParams)
         joystickView.setOnTouchListener(::onTouch)
         windowManager.addView(joystickView, layoutParams)
+        hideOverlay()
+    }
+
+    override fun showOverlay() {
+        joystickView.visibility = View.VISIBLE
+    }
+
+    override fun hideOverlay() {
+        joystickView.visibility = View.INVISIBLE
     }
 
     @Suppress("ClickableViewAccessibility")
     private fun onTouch(view: View, event: MotionEvent): Boolean {
         when (event.action) {
             MotionEvent.ACTION_DOWN -> {
+                visibilityManager.forceShow()
                 downRawX = event.rawX
                 downRawY = event.rawY
                 lastRawX = event.rawX
@@ -191,6 +202,7 @@ class JoystickManager(
                 layoutParams.x = anchorX
                 layoutParams.y = anchorY
                 windowManager.updateViewLayout(joystickView, layoutParams)
+                visibilityManager.forceHide()
                 return true
             }
         }

@@ -18,14 +18,15 @@ import androidx.core.graphics.toColorInt
 class CaptureRegionOverlay(
     context: Context,
     private val windowManager: WindowManager
-) {
+) : VisibilityControllable {
 
     private val overlayView: RegionView
     private val layoutParams: WindowManager.LayoutParams
     private var isAttached = false
+    private var hasValidRect = false
 
     private val strokePaint = Paint().apply {
-        color = "#50181A1B".toColorInt()
+        color = "#50AAAAAA".toColorInt()
         style = Paint.Style.STROKE
         strokeWidth = context.resources.displayMetrics.density * 2f
         isAntiAlias = true
@@ -46,14 +47,23 @@ class CaptureRegionOverlay(
             gravity = Gravity.TOP or Gravity.START
         }
 
-        overlayView.visibility = View.GONE
+        overlayView.visibility = View.INVISIBLE
         windowManager.addView(overlayView, layoutParams)
         isAttached = true
     }
 
+    override fun showOverlay() {
+        if (hasValidRect) overlayView.visibility = View.VISIBLE
+    }
+
+    override fun hideOverlay() {
+        overlayView.visibility = View.INVISIBLE
+    }
+
     fun updateRect(rect: Rect?) {
+        hasValidRect = rect != null && !rect.isEmpty
         overlayView.rect = rect
-        overlayView.visibility = if (rect != null && !rect.isEmpty) View.VISIBLE else View.GONE
+        if (!hasValidRect) overlayView.visibility = View.INVISIBLE
         overlayView.invalidate()
     }
 
