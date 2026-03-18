@@ -52,6 +52,10 @@ class JoystickManager(
     private var anchorX: Int
     private var anchorY: Int
 
+    // User-controlled visibility (INVISIBLE keeps touch working, hides visual)
+    var isHidden: Boolean = false
+        private set
+
     // Touch tracking (never mutate downRawX/Y after ACTION_DOWN)
     private var downRawX = 0f
     private var downRawY = 0f
@@ -203,6 +207,11 @@ class JoystickManager(
 
     fun setRequestingMode(active: Boolean) {
         joystickView.background = if (active) requestingDrawable else defaultDrawable
+    }
+
+    fun setHidden(hidden: Boolean) {
+        isHidden = hidden
+        joystickView.visibility = if (hidden) View.INVISIBLE else View.VISIBLE
     }
 
     fun destroy() {

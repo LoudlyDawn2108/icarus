@@ -42,6 +42,7 @@ class SnipService : Service() {
     private lateinit var ocrProcessor: OcrProcessor
     private lateinit var apiClient: GeminiApiClient
     private lateinit var captureRegionOverlay: CaptureRegionOverlay
+    private lateinit var toggleButtonsOverlay: ToggleButtonsOverlay
 
     private var selectionOverlay: SelectionOverlayView? = null
     private var isInitialized = false
@@ -103,8 +104,8 @@ class SnipService : Service() {
             apiClient = GeminiApiClient()
 
             // Text buffer windows (added BEFORE joystick for z-order: buffers below joystick)
-            ocrBufferWindow = TextBufferWindow(this, windowManager, "OCR Buffer")
-            apiResultWindow = TextBufferWindow(this, windowManager, "API Result")
+            ocrBufferWindow = TextBufferWindow(this, windowManager, "OCR Buffer", TextBufferWindow.VerticalPosition.BOTTOM)
+            apiResultWindow = TextBufferWindow(this, windowManager, "API Result", TextBufferWindow.VerticalPosition.TOP)
 
             // Capture region overlay (between buffer windows and joystick in z-order)
             captureRegionOverlay = CaptureRegionOverlay(this, windowManager)
@@ -113,11 +114,18 @@ class SnipService : Service() {
             joystickManager = JoystickManager(this, windowManager, object : JoystickManager.Callback {
                 override fun onPullUp() = triggerCapture()
                 override fun onPullDown() = performApiFetch()
-                override fun onPullLeft() = toggleOcrBuffer()
+                override fun onPullLeft() {}
                 override fun onPullRight() = clearOcrBuffer()
-                override fun onTap() = toggleApiResultWindow()
+                override fun onTap() = toggleBuffers()
                 override fun onFlickUp() = changeRegion()
             })
+
+            // Toggle buttons (added AFTER joystick so they're always tappable on top)
+            toggleButtonsOverlay = ToggleButtonsOverlay(
+                this, windowManager,
+                onJoystickToggle = { joystickManager.setHidden(!joystickManager.isHidden) },
+                onCaptureRegionToggle = { captureRegionOverlay.setUserHidden(!captureRegionOverlay.isUserHidden) }
+            )
 
             isInitialized = true
             Log.d(TAG, "Service fully initialized. Joystick added.")
@@ -208,8 +216,15 @@ class SnipService : Service() {
         }, 80)
     }
 
-    private fun toggleOcrBuffer() {
-        if (ocrBufferWindow.isVisible()) ocrBufferWindow.hide() else ocrBufferWindow.show()
+    private fun toggleBuffers() {
+        val anyVisible = ocrBufferWindow.isVisible() || apiResultWindow.isVisible()
+        if (anyVisible) {
+            ocrBufferWindow.hide()
+            apiResultWindow.hide()
+        } else {
+            ocrBufferWindow.show()
+            apiResultWindow.show()
+        }
     }
 
     private fun clearOcrBuffer() {
@@ -224,10 +239,6 @@ class SnipService : Service() {
             ocrBufferWindow.undoLast()
             lastPullRightTime = now
         }
-    }
-
-    private fun toggleApiResultWindow() {
-        if (apiResultWindow.isVisible()) apiResultWindow.hide() else apiResultWindow.show()
     }
 
     private fun performApiFetch() {
@@ -310,6 +321,7 @@ class SnipService : Service() {
         selectionOverlay = null
 
         if (::joystickManager.isInitialized) joystickManager.destroy()
+        if (::toggleButtonsOverlay.isInitialized) toggleButtonsOverlay.destroy()
         if (::captureRegionOverlay.isInitialized) captureRegionOverlay.destroy()
         if (::ocrBufferWindow.isInitialized) ocrBufferWindow.destroy()
         if (::apiResultWindow.isInitialized) apiResultWindow.destroy()

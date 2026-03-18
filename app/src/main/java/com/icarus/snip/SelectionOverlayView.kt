@@ -2,7 +2,6 @@ package com.icarus.snip
 
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.Rect
@@ -11,6 +10,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import androidx.core.graphics.toColorInt
@@ -33,78 +33,125 @@ class SelectionOverlayView(
                 gravity = Gravity.TOP or Gravity.START
             }
         }
+
+        private const val TAP_SLOP = 20f
     }
 
+    private enum class State { WAITING_FIRST_TAP, WAITING_SECOND_TAP }
+
     // Paints
-    // Only the stroke rectangle — no dim, no cutout
     private val strokePaint = Paint().apply {
-        color = "#55000000".toColorInt() // Neon cyan
+        color = "#55000000".toColorInt()
         style = Paint.Style.STROKE
         strokeWidth = 4f
         isAntiAlias = true
     }
 
-    // Touch state
-    private var startX = 0f
-    private var startY = 0f
-    private var endX = 0f
-    private var endY = 0f
-    private var isDrawing = false
+    private val markerPaint = Paint().apply {
+        color = "#55000000".toColorInt()
+        style = Paint.Style.STROKE
+        strokeWidth = 3f
+        isAntiAlias = true
+    }
+
+    private var state = State.WAITING_FIRST_TAP
+
+    private var firstTapX = 0f
+    private var firstTapY = 0f
+
+    // Track touch-down position to distinguish tap from drag
+    private var downX = 0f
+    private var downY = 0f
+
+    private var currentX = 0f
+    private var currentY = 0f
+    private var isSecondTouchActive = false
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        when (state) {
+            State.WAITING_FIRST_TAP -> handleFirstTap(event)
+            State.WAITING_SECOND_TAP -> handleSecondTap(event)
+        }
+        return true
+    }
+
+    private fun handleFirstTap(event: MotionEvent) {
         when (event.action) {
             MotionEvent.ACTION_DOWN -> {
-                startX = event.x
-                startY = event.y
-                endX = startX
-                endY = startY
-                isDrawing = true
-                invalidate()
-                return true
+                downX = event.x
+                downY = event.y
             }
-
-            MotionEvent.ACTION_MOVE -> {
-                endX = event.x
-                endY = event.y
-                invalidate()
-                return true
-            }
-
             MotionEvent.ACTION_UP -> {
-                isDrawing = false
+                val dx = abs(event.x - downX)
+                val dy = abs(event.y - downY)
+                if (dx < TAP_SLOP && dy < TAP_SLOP) {
+                    firstTapX = event.x
+                    firstTapY = event.y
+                    state = State.WAITING_SECOND_TAP
+                    invalidate()
+                }
+            }
+        }
+    }
 
-                val left = min(startX, endX).toInt()
-                val top = min(startY, endY).toInt()
-                val right = max(startX, endX).toInt()
-                val bottom = max(startY, endY).toInt()
+    private fun handleSecondTap(event: MotionEvent) {
+        when (event.action) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = event.x
+                downY = event.y
+                currentX = event.x
+                currentY = event.y
+                isSecondTouchActive = true
+                invalidate()
+            }
+            MotionEvent.ACTION_MOVE -> {
+                currentX = event.x
+                currentY = event.y
+                invalidate()
+            }
+            MotionEvent.ACTION_UP -> {
+                isSecondTouchActive = false
 
-                // Only trigger if the selection has meaningful size
+                val left = min(firstTapX, event.x).toInt()
+                val top = min(firstTapY, event.y).toInt()
+                val right = max(firstTapX, event.x).toInt()
+                val bottom = max(firstTapY, event.y).toInt()
+
                 if (right - left > 10 && bottom - top > 10) {
                     onSelectionComplete(Rect(left, top, right, bottom))
                 } else {
                     // Too small — dismiss without capturing
-                    onSelectionComplete(Rect(0, 0, 0, 0)) // Signal no-op handled by service
+                    onSelectionComplete(Rect(0, 0, 0, 0))
                 }
-                return true
             }
         }
-        return false
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
 
-        if (!isDrawing && startX == 0f && startY == 0f) return
+        when (state) {
+            State.WAITING_FIRST_TAP -> { }
+            State.WAITING_SECOND_TAP -> {
+                drawCrosshair(canvas, firstTapX, firstTapY)
 
-        // Compute the selection rectangle
-        val selRect = RectF(
-            min(startX, endX),
-            min(startY, endY),
-            max(startX, endX),
-            max(startY, endY)
-        )
+                if (isSecondTouchActive) {
+                    val selRect = RectF(
+                        min(firstTapX, currentX),
+                        min(firstTapY, currentY),
+                        max(firstTapX, currentX),
+                        max(firstTapY, currentY)
+                    )
+                    canvas.drawRect(selRect, strokePaint)
+                }
+            }
+        }
+    }
 
-        // Draw only the neon stroke border
-        canvas.drawRect(selRect, strokePaint)
+    private fun drawCrosshair(canvas: Canvas, x: Float, y: Float) {
+        val armLength = 20f
+        canvas.drawLine(x - armLength, y, x + armLength, y, markerPaint)
+        canvas.drawLine(x, y - armLength, x, y + armLength, markerPaint)
+        canvas.drawCircle(x, y, 6f, markerPaint)
     }
 }

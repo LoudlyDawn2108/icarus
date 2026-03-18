@@ -23,9 +23,11 @@ class CaptureRegionOverlay(
     private val overlayView: RegionView
     private val layoutParams: WindowManager.LayoutParams
     private var isAttached = false
+    var isUserHidden: Boolean = false
+        private set
 
     private val strokePaint = Paint().apply {
-        color = "#50181A1B".toColorInt()
+        color = "#50AAAAAA".toColorInt()
         style = Paint.Style.STROKE
         strokeWidth = context.resources.displayMetrics.density * 2f
         isAntiAlias = true
@@ -53,8 +55,14 @@ class CaptureRegionOverlay(
 
     fun updateRect(rect: Rect?) {
         overlayView.rect = rect
-        overlayView.visibility = if (rect != null && !rect.isEmpty) View.VISIBLE else View.GONE
+        overlayView.visibility = if (!isUserHidden && rect != null && !rect.isEmpty) View.VISIBLE else View.GONE
         overlayView.invalidate()
+    }
+
+    fun setUserHidden(hidden: Boolean) {
+        isUserHidden = hidden
+        val rect = overlayView.rect
+        overlayView.visibility = if (!hidden && rect != null && !rect.isEmpty) View.VISIBLE else View.GONE
     }
 
     fun destroy() {

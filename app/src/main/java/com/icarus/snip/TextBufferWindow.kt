@@ -16,8 +16,11 @@ import android.widget.TextView
 class TextBufferWindow(
     private val context: Context,
     private val windowManager: WindowManager,
-    private val title: String
+    private val title: String,
+    private val verticalPosition: VerticalPosition = VerticalPosition.CENTER
 ) {
+
+    enum class VerticalPosition { TOP, BOTTOM, CENTER }
 
     companion object {
         private const val HANDLE_HEIGHT_DP = 36
@@ -25,6 +28,7 @@ class TextBufferWindow(
         private const val WINDOW_HEIGHT_RATIO = 0.4f
         private const val CORNER_RADIUS_DP = 16f
         private const val SEPARATOR = "\n────────────────\n"
+        private const val EDGE_MARGIN_RATIO = 0.03f
     }
 
     private val rootLayout: LinearLayout
@@ -123,6 +127,13 @@ class TextBufferWindow(
         // ── WindowManager LayoutParams ──
         val windowWidth = (screenWidth * WINDOW_WIDTH_RATIO).toInt()
         val windowHeight = (screenHeight * WINDOW_HEIGHT_RATIO).toInt()
+        val edgeMargin = (screenHeight * EDGE_MARGIN_RATIO).toInt()
+
+        val defaultY = when (verticalPosition) {
+            VerticalPosition.TOP -> edgeMargin
+            VerticalPosition.BOTTOM -> screenHeight - windowHeight - edgeMargin
+            VerticalPosition.CENTER -> (screenHeight - windowHeight) / 2
+        }
 
         layoutParams = WindowManager.LayoutParams(
             windowWidth,
@@ -133,7 +144,7 @@ class TextBufferWindow(
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             x = (screenWidth - windowWidth) / 2
-            y = (screenHeight - windowHeight) / 2
+            y = defaultY
         }
 
         // Add to WindowManager but hidden initially
