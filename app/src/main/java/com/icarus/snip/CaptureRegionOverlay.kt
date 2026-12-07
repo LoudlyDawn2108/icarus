@@ -27,7 +27,7 @@ class CaptureRegionOverlay(
         private set
 
     private val strokePaint = Paint().apply {
-        color = "#50AAAAAA".toColorInt()
+        color = "#50000000".toColorInt()
         style = Paint.Style.STROKE
         strokeWidth = context.resources.displayMetrics.density * 2f
         isAntiAlias = true

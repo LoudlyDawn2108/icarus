@@ -49,6 +49,8 @@ class SnipService : Service() {
     private var isRequesting = false
     private var savedCaptureRect: Rect? = null
     private var lastPullRightTime = 0L
+    private var overlaysVisible = true
+    private var buffersWereVisible = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -123,8 +125,7 @@ class SnipService : Service() {
             // Toggle buttons (added AFTER joystick so they're always tappable on top)
             toggleButtonsOverlay = ToggleButtonsOverlay(
                 this, windowManager,
-                onJoystickToggle = { joystickManager.setHidden(!joystickManager.isHidden) },
-                onCaptureRegionToggle = { captureRegionOverlay.setUserHidden(!captureRegionOverlay.isUserHidden) }
+                onToggleAll = { toggleAllOverlays() }
             )
 
             isInitialized = true
@@ -224,6 +225,25 @@ class SnipService : Service() {
         } else {
             ocrBufferWindow.show()
             apiResultWindow.show()
+        }
+    }
+
+    private fun toggleAllOverlays() {
+        if (overlaysVisible) {
+            buffersWereVisible = ocrBufferWindow.isVisible() || apiResultWindow.isVisible()
+            joystickManager.setHidden(true)
+            captureRegionOverlay.setUserHidden(true)
+            ocrBufferWindow.hide()
+            apiResultWindow.hide()
+            overlaysVisible = false
+        } else {
+            joystickManager.setHidden(false)
+            captureRegionOverlay.setUserHidden(false)
+            if (buffersWereVisible) {
+                ocrBufferWindow.show()
+                apiResultWindow.show()
+            }
+            overlaysVisible = true
         }
     }
 

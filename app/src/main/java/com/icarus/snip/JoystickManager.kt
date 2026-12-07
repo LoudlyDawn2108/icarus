@@ -211,7 +211,8 @@ class JoystickManager(
 
     fun setHidden(hidden: Boolean) {
         isHidden = hidden
-        joystickView.visibility = if (hidden) View.INVISIBLE else View.VISIBLE
+        joystickView.visibility = if (hidden) View.GONE else View.VISIBLE
+        if (hidden) guideView.visibility = View.GONE
     }
 
     fun destroy() {
